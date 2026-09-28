@@ -174,6 +174,7 @@ CONTAINS
 
   SUBROUTINE Update_IPE_Model( ipe, t0, t1, rc )
 
+    USE, INTRINSIC :: iso_fortran_env, ONLY: int64
     IMPLICIT NONE
 
     CLASS( IPE_Model ),   INTENT(inout) :: ipe
@@ -182,8 +183,20 @@ CONTAINS
 
     ! Local
     INTEGER    :: i, nSteps, localrc
+    INTEGER    :: timer_status
+    INTEGER(int64) :: tick_start, tick_end, ticks_per_second
+    REAL(prec) :: stage_seconds(4)
+    CHARACTER(1) :: timer_setting
+    LOGICAL :: timing_enabled
 
     IF ( PRESENT( rc ) ) rc = IPE_SUCCESS
+
+    CALL GET_ENVIRONMENT_VARIABLE('IPE_STAGE_TIMING', timer_setting, status=timer_status)
+    timing_enabled = timer_status == 0 .AND. timer_setting == '1'
+    IF (timing_enabled) THEN
+      CALL SYSTEM_CLOCK(count_rate=ticks_per_second)
+      stage_seconds = 0.0_prec
+    END IF
 
     IF( PRESENT( t0 ) .AND. PRESENT(t1) )THEN
 
@@ -197,11 +210,17 @@ CONTAINS
 
     DO i = 1, nSteps
 
+      IF (timing_enabled) CALL SYSTEM_CLOCK(count=tick_start)
       call ipe % forcing % Update_Current_Index( ipe % parameters, &
                                                  ipe % time_tracker % elapsed_sec, &
                                                  rc = localrc )
       IF ( ipe_error_check( localrc, msg="Failed to update driver index", &
         line=__LINE__, file=__FILE__, rc=rc ) ) RETURN
+      IF (timing_enabled) THEN
+        CALL SYSTEM_CLOCK(count=tick_end)
+        stage_seconds(1) = stage_seconds(1) + REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+        tick_start = tick_end
+      END IF
 
       CALL ipe % neutrals % Update( ipe % parameters, &
                                     ipe % grid, &
@@ -212,6 +231,11 @@ CONTAINS
                                     rc = localrc )
       IF ( ipe_error_check( localrc, msg="Failed to update neutrals", &
         line=__LINE__, file=__FILE__, rc=rc ) ) RETURN
+      IF (timing_enabled) THEN
+        CALL SYSTEM_CLOCK(count=tick_end)
+        stage_seconds(2) = stage_seconds(2) + REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+        tick_start = tick_end
+      END IF
 
       CALL ipe % eldyn % Update( ipe % grid, &
                                  ipe % forcing, &
@@ -224,6 +248,11 @@ CONTAINS
                                  rc = localrc )
       IF ( ipe_error_check( localrc, msg="Failed to update electrodynamics", &
         line=__LINE__, file=__FILE__, rc=rc ) ) RETURN
+      IF (timing_enabled) THEN
+        CALL SYSTEM_CLOCK(count=tick_end)
+        stage_seconds(3) = stage_seconds(3) + REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+        tick_start = tick_end
+      END IF
 
       CALL ipe % plasma % Update( ipe % grid, &
                                   ipe % neutrals, &
@@ -239,11 +268,20 @@ CONTAINS
                                   rc = localrc )
       IF ( ipe_error_check( localrc, msg="Failed to update plasma", &
         line=__LINE__, file=__FILE__, rc=rc ) ) RETURN
+      IF (timing_enabled) THEN
+        CALL SYSTEM_CLOCK(count=tick_end)
+        stage_seconds(4) = stage_seconds(4) + REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+      END IF
 
       ! Update the timer
       CALL ipe % time_tracker % Increment( ipe % parameters % time_step )
 
     ENDDO
+
+    IF (timing_enabled) WRITE(6,'(A,I0,A,I0,4(A,F12.3))') &
+      'IPE_STAGE_TIMING rank=',ipe%mpi_layer%rank_id,' steps=',nSteps, &
+      ' forcing_s=',stage_seconds(1),' neutrals_s=',stage_seconds(2), &
+      ' electrodynamics_s=',stage_seconds(3),' plasma_s=',stage_seconds(4)
 
   END SUBROUTINE Update_IPE_Model
 
