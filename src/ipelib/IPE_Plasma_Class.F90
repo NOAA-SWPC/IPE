@@ -435,7 +435,7 @@ CONTAINS
         DO lp = 1, grid % NLP
           DO i = 1, grid % flux_tube_max(lp)
 
-            mp_c = mp - plasma % NMP + 1
+            mp_c = mp - plasma % NMP
             plasma % ion_densities_old(1:n_ion_species,i,lp,mp)  = plasma % ion_densities(1:n_ion_species,i,lp,mp_c)
             plasma % ion_velocities_old(1:n_ion_species,i,lp,mp) = plasma % ion_velocities(1:n_ion_species,i,lp,mp_c)
 
@@ -477,7 +477,7 @@ CONTAINS
                      mpi_layer % mpi_communicator,   &
                      ion_requestHandle(3), iError )
 
-      CALL MPI_ISEND( plasma % ion_velocities(:,:,:,:plasma % mp_high), &
+      CALL MPI_ISEND( plasma % ion_velocities(:,:,:,plasma % mp_high), &
                       n_ion_species*plasma % nFluxTube*plasma % NLP, &
                       mpi_layer % MPI_PREC,   &
                       mpi_layer % neighbor_rank(2), 1,  &

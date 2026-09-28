@@ -309,7 +309,7 @@ CONTAINS
 
       ! prepare buffers
       ! -- strings
-      sbuf = (/ grid_file, initial_timestamp, f107_kp_file, mesh_write_file, file_prefix, file_extension /)
+      sbuf = [character(len=200) :: grid_file, initial_timestamp, f107_kp_file, mesh_write_file, file_prefix, file_extension]
       ! -- integers
       ibuf(1:13) = (/ f107_kp_size, f107_kp_interval, f107_kp_skip_size, f107_kp_realtime_interval, &
                       f107_kp_data_size, f107_kp_read_in_start, mesh_fill, mesh_write, &

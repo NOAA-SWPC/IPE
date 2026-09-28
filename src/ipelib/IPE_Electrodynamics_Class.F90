@@ -605,31 +605,24 @@ CONTAINS
 
         ENDIF
 
-        dlon = mlon90_rad(j1) - mlon90_rad(j2)
-!       IF( dlon > 0.0_prec )THEN
-! GHGM .ge. (I think)
-        IF( dlon.ge.0.0_prec )THEN
-
-          dlon = dlon - two_pi
-
-          IF( mp <= 1 )THEN
-
-            lon_weight(1) =  ( lon - mlon90_rad(j2) )/dlon
-            lon_weight(2) = -( lon - (mlon90_rad(j1)-two_pi) )/dlon
-
-          ELSEIF( mp >= grid % NMP )THEN
-
-            lon_weight(1) =  ( lon - (mlon90_rad(j2)+two_pi) )/dlon
-            lon_weight(2) = -( lon - mlon90_rad(j1) )/dlon
-
-          ENDIF
-
-        ELSE
-
-          lon_weight(1) =  ( lon - mlon90_rad(j2) )/dlon
-          lon_weight(2) = -( lon - mlon90_rad(j1) )/dlon
-
-        ENDIF
+        ! Locate the periodic interval independently of the MPI domain.
+        ! The source includes a duplicate endpoint; skip zero-length intervals.
+        DO j = start_index, nlon
+          j1 = j
+          j2 = j + 1
+          IF (j2 > nlon) j2 = start_index
+          dlon = MODULO(mlon90_rad(j2) - mlon90_rad(j1), two_pi)
+          IF (dlon <= 1.0e-12_prec .OR. two_pi-dlon <= 1.0e-12_prec) CYCLE
+          difflon = MODULO(lon - mlon90_rad(j1), two_pi)
+          IF (two_pi-difflon <= 1.0e-12_prec) difflon = 0.0_prec
+          IF (difflon <= dlon + 1.0e-12_prec) EXIT
+        END DO
+        IF (j > nlon) THEN
+          IF (PRESENT(rc)) rc = IPE_FAILURE
+          RETURN
+        END IF
+        lon_weight(2) = MAX(0.0_prec, MIN(1.0_prec, difflon/dlon))
+        lon_weight(1) = 1.0_prec - lon_weight(2)
 
         eldyn % electric_potential(lp,mp) = ( potential(j1,i1)*lat_weight(1)*lon_weight(1) +&
                                               potential(j2,i1)*lat_weight(1)*lon_weight(2) +&

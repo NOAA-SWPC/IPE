@@ -45,6 +45,8 @@ C... FRPAS= fraction of flux lost in plasmasphere
      > ,PROB(201),PARSIG(22),SIGEL(3),PEBSC(3),UVFAC(59)
       REAL PHIDWN(FLDIM),PHIUP(FLDIM),T1(FLDIM),T2(FLDIM),DS(FLDIM)
       REAL RJOX(201),RJN2(201),RJO2(201),RJHE(201)
+!     Preserve cached rates alongside the DATA-initialized F107SV.
+      SAVE RJOX,RJN2,RJO2,RJHE
       DOUBLE PRECISION N(4,FLDIM),temp_ti_te(3,FLDIM),FRPAS,
      >  FD(9),electron_density(FLDIM),COLUM(3,FLDIM)
 ! GHGM
