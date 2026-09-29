@@ -45,6 +45,10 @@ C... FRPAS= fraction of flux lost in plasmasphere
      > ,PROB(201),PARSIG(22),SIGEL(3),PEBSC(3),UVFAC(59)
       REAL PHIDWN(FLDIM),PHIUP(FLDIM),T1(FLDIM),T2(FLDIM),DS(FLDIM)
       REAL RJOX(201),RJN2(201),RJO2(201),RJHE(201)
+      REAL BSCAT_ENERGY
+      INTEGER CACHE_STATUS
+      CHARACTER CACHE_SETTING
+      LOGICAL CACHE_BACKSCAT
 !     Preserve cached rates alongside the DATA-initialized F107SV.
       SAVE RJOX,RJN2,RJO2,RJHE
       DOUBLE PRECISION N(4,FLDIM),temp_ti_te(3,FLDIM),FRPAS,
@@ -69,6 +73,11 @@ C... FRPAS= fraction of flux lost in plasmasphere
       DATA IDGE/201*0/, F107SV/0.0/
 
       iemax = 0
+      CACHE_SETTING='0'
+      BSCAT_ENERGY=0.0
+      CALL GET_ENVIRONMENT_VARIABLE('IPE_PE_BACKSCAT_CACHE',
+     >  CACHE_SETTING,STATUS=CACHE_STATUS)
+      CACHE_BACKSCAT=CACHE_STATUS.EQ.0.AND.CACHE_SETTING.EQ.'1'
 
       !.. POSSIBLE speed up options - basic speed is 83 seconds
       !.. 1) lower ZPROD to 600 km - saves 2 seconds 
@@ -199,6 +208,7 @@ C... FRPAS= fraction of flux lost in plasmasphere
 
 C////////////main calculations  begin here ////////////
  23   CONTINUE
+      IF(CACHE_BACKSCAT) CALL BACKSCAT(E(I_energy),BSCAT_ENERGY)
 
       !-- Pitch angle trapping from Khazanov et al. 1992
       IF(FRPAS.LT.0) THEN
@@ -428,35 +438,41 @@ c        IF(IABS(J-j_apex).LT.Z(IPAS)) EHT(3,J)=EHT(3,J)+EHPAS
             CALL CASION(FLDIM,I_energy,J,ALT,XN,PRODUP,PHIUP(J),
      >       PHIDWN(J)
      >       ,E,DELTE,1,SECSAV,SIGION,IEMAX,IDGE(I_energy),ELOSS,
-     >        PROB(I_energy))
+     >        PROB(I_energy),CACHE_BACKSCAT,BSCAT_ENERGY)
             CALL CASION(FLDIM,I_energy,J,ALT,XN,PRODWN,
      >        PHIDWN(J),PHIUP(J)
      >       ,E,DELTE,2,SECSAV,SIGION,IEMAX,IDGE(I_energy),
-     >        ELOSS,PROB(I_energy))
+     >        ELOSS,PROB(I_energy),CACHE_BACKSCAT,BSCAT_ENERGY)
           ENDIF
           !.. calculate cascade from atomic O - O(1D)
           CALL CASEX(FLDIM,I_energy,1,J,ALTA(J),SIGEX,XN,PRODUP,
      >         PHIUP,PHIDWN
-     >      ,E,DELTE,JOE(I_energy),ELOSSOX)
+     >      ,E,DELTE,JOE(I_energy),ELOSSOX,
+     >        CACHE_BACKSCAT,BSCAT_ENERGY)
           CALL CASEX(FLDIM,I_energy,1,J,ALTA(J),SIGEX,XN,PRODWN,
      >         PHIDWN,PHIUP
-     >      ,E,DELTE,JOE(I_energy),ELOSSOX)
+     >      ,E,DELTE,JOE(I_energy),ELOSSOX,
+     >        CACHE_BACKSCAT,BSCAT_ENERGY)
 
           !.. cascade from N2
           CALL CASEX(FLDIM,I_energy,2,J,ALTA(J),SIGEX,XN,PRODUP,
      >         PHIUP,PHIDWN
-     >      ,E,DELTE,JN2E(I_energy),ELOSSN2)
+     >      ,E,DELTE,JN2E(I_energy),ELOSSN2,
+     >        CACHE_BACKSCAT,BSCAT_ENERGY)
           CALL CASEX(FLDIM,I_energy,2,J,ALTA(J),SIGEX,XN,PRODWN,
      >         PHIDWN,PHIUP
-     >      ,E,DELTE,JN2E(I_energy),ELOSSN2)
+     >      ,E,DELTE,JN2E(I_energy),ELOSSN2,
+     >        CACHE_BACKSCAT,BSCAT_ENERGY)
 
           !.. cascade from O2
           CALL CASEX(FLDIM,I_energy,3,J,ALTA(J),SIGEX,XN,PRODUP,
      >         PHIUP,PHIDWN
-     >      ,E,DELTE,JN2E(I_energy),ELOSSN2)
+     >      ,E,DELTE,JN2E(I_energy),ELOSSN2,
+     >        CACHE_BACKSCAT,BSCAT_ENERGY)
           CALL CASEX(FLDIM,I_energy,3,J,ALTA(J),SIGEX,XN,PRODWN,
      >         PHIDWN,PHIUP
-     >      ,E,DELTE,JN2E(I_energy),ELOSSN2)
+     >      ,E,DELTE,JN2E(I_energy),ELOSSN2,
+     >        CACHE_BACKSCAT,BSCAT_ENERGY)
 
           !.. Cascade from O(1D) and N2(v)
           CALL CASSIM(FLDIM,I_energy,J,ALTA(J),SIGEX,XN,PRODUP,
@@ -605,14 +621,19 @@ C..... to calculate cascade production rates from excitations
 C..... JOE= index of bin for depositing degraded electrons
 C..... Modified 2003-20-13 to do all 3 species
       SUBROUTINE CASEX(FLDIM,IE,ISP,IZ,ALT,SIGEX,XN,PROCAS,PHIUP,
-     >  PHIDWN,E,DELTE,JOEIN,ELOSS)
+     >  PHIDWN,E,DELTE,JOEIN,ELOSS,CACHE_BACKSCAT,BSCAT_ENERGY)
       IMPLICIT NONE
       INTEGER FLDIM,IE,ISP,IZ,JOE,JOEM1,JOEM2,JOEIN
+      LOGICAL CACHE_BACKSCAT
       REAL SIGEX(3),XN(3,FLDIM),PROCAS(201,FLDIM),PHIUP(FLDIM)
      > ,E(201),DELTE(201),PHIDWN(FLDIM),SIGION(3)
-      REAL BSCX,ALT,PREX,CORSIG,ELOSS
+      REAL BSCX,ALT,PREX,CORSIG,ELOSS,BSCAT_ENERGY
       DATA BSCX/0.5/
-      CALL BACKSCAT(E(IE),BSCX)     !.. inelastic backscatter coeff
+      IF(CACHE_BACKSCAT) THEN
+        BSCX=BSCAT_ENERGY
+      ELSE
+        CALL BACKSCAT(E(IE),BSCX)
+      ENDIF
 
       JOE=JOEIN
       IF(JOEIN.EQ.IE) JOE=JOEIN-1
@@ -635,14 +656,21 @@ C..... Modified 2003-20-13 to do all 3 species
 C:::::::::::::::::::::::::::::::::CASION:::::::::::::::::::::::::::::::::::::
 C....... calculate secondary and cascade production from ionizing collisions
       SUBROUTINE CASION(FLDIM,IE,IZ,ALT,XN,PROCAS,PHIUP,PHIDWN
-     > ,E,DELTE,ISEC,SECSAV,SIGION,IEMAX,JOE,ELOSS,PROB)
+     > ,E,DELTE,ISEC,SECSAV,SIGION,IEMAX,JOE,ELOSS,PROB,
+     > CACHE_BACKSCAT,BSCAT_ENERGY)
       IMPLICIT NONE
       INTEGER FLDIM,IE,IZ,ISEC,IEMAX,JOE,JOEM1,JOEP1
+      LOGICAL CACHE_BACKSCAT
       REAL SECSAV(2,FLDIM),PROCAS(201,FLDIM),XN(3,FLDIM),SIGION(3),
      > E(201),DELTE(201)
-      REAL BSCI,PRION,ELOSS,ALT,PHIUP,PHIDWN,PEFLUP,PROB
+      REAL BSCI,PRION,ELOSS,ALT,PHIUP,PHIDWN,PEFLUP,PROB,
+     > BSCAT_ENERGY
       DATA BSCI/0.5/
-      CALL BACKSCAT(E(IE),BSCI)     !.. inelastic backscatter coeff
+      IF(CACHE_BACKSCAT) THEN
+        BSCI=BSCAT_ENERGY
+      ELSE
+        CALL BACKSCAT(E(IE),BSCI)
+      ENDIF
 
       !.. Total production of ions at E(IE)
       PRION=SIGION(1)*XN(1,IZ)+SIGION(2)*XN(2,IZ)+SIGION(3)*XN(3,IZ)
