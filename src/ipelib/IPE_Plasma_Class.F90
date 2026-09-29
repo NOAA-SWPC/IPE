@@ -222,6 +222,7 @@ CONTAINS
 
   SUBROUTINE Update_IPE_Plasma( plasma, grid, neutrals, forcing, time_tracker, mpi_layer, v_ExB, time_step, colfac, hpeq, &
                                 transport_highlat_lp, perp_transport_max_lp, rc )
+    USE, INTRINSIC :: iso_fortran_env, ONLY: int64
     IMPLICIT NONE
     CLASS( IPE_Plasma ),   INTENT(inout) :: plasma
     TYPE( IPE_Grid ),      INTENT(in)    :: grid
@@ -245,11 +246,24 @@ CONTAINS
     REAL(prec) :: max_transport_convection_ratio_local
     REAL(prec) :: max_transport_convection_ratio
     REAL(prec) :: transport_time_step2
+    REAL(prec) :: stage_seconds(6)
+    INTEGER(int64) :: tick_start, tick_end, ticks_per_second
+    INTEGER :: timer_status
+    CHARACTER(1) :: timer_setting
+    LOGICAL :: timing_enabled
 #ifdef HAVE_MPI
     INTEGER :: mpiError
 #endif
 
       IF ( PRESENT( rc ) ) rc = IPE_SUCCESS
+      timer_setting = '0'
+      CALL GET_ENVIRONMENT_VARIABLE('IPE_STAGE_TIMING', timer_setting, status=timer_status)
+      timing_enabled = timer_status == 0 .AND. timer_setting == '1'
+      IF (timing_enabled) THEN
+        CALL SYSTEM_CLOCK(count_rate=ticks_per_second)
+        stage_seconds = 0.0_prec
+        CALL SYSTEM_CLOCK(count=tick_start)
+      END IF
 
       CALL plasma % Test_Transport_Time_step( grid, v_ExB, time_step, mpi_layer, &
                                               max_transport_convection_ratio_local, &
@@ -289,6 +303,10 @@ CONTAINS
 ! GHGM minimun transport timestep of 1 minute .....
 
       transport_time_step2 = time_step / float(n_transport_timesteps)
+      IF (timing_enabled) THEN
+        CALL SYSTEM_CLOCK(count=tick_end)
+        stage_seconds(1) = REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+      END IF
 
 !     write(6,1000) mpi_layer % rank_id, time_tracker % utime, &
 !                                                      n_transport_timesteps, &
@@ -298,6 +316,7 @@ CONTAINS
 
 
       DO i = 1, n_transport_timesteps
+        IF (timing_enabled) CALL SYSTEM_CLOCK(count=tick_start)
 
 !       write(1000 + mpi_layer % rank_id,*) ' GHGM TRANSPORT LOOP ', i , ' OF ', n_transport_timesteps
 
@@ -314,18 +333,33 @@ CONTAINS
 
 #endif
 
+        IF (timing_enabled) THEN
+          CALL SYSTEM_CLOCK(count=tick_end)
+          stage_seconds(2) = stage_seconds(2) + REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+          tick_start = tick_end
+        END IF
+
         CALL plasma % Cross_Flux_Tube_Transport( grid, v_ExB, transport_time_step2, &
                                                  transport_highlat_lp,perp_transport_max_lp, &
                                                  mpi_layer, localrc )
         IF ( ipe_error_check( localrc, msg="call to Cross_Flux_Tube_Transport failed", &
           line=__LINE__, file=__FILE__, rc=rc ) ) RETURN
+        IF (timing_enabled) THEN
+          CALL SYSTEM_CLOCK(count=tick_end)
+          stage_seconds(3) = stage_seconds(3) + REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+        END IF
 
       ENDDO
 
+      IF (timing_enabled) CALL SYSTEM_CLOCK(count=tick_start)
       CALL plasma % Auroral_Precipitation( grid, &
                                            neutrals, &
                                            forcing, &
                                            time_tracker )
+      IF (timing_enabled) THEN
+        CALL SYSTEM_CLOCK(count=tick_end)
+        stage_seconds(4) = REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+      END IF
 
        if (mpi_layer % rank_id.eq.0) then
        write(6,899) time_tracker % year, time_tracker % month, time_tracker % day, &       
@@ -333,14 +367,28 @@ CONTAINS
  899   format('Calling Plasma         ', i4,x,i2.2,x,i2.2,2x,i2.2,':'i2.2)
        endif
 
+      IF (timing_enabled) CALL SYSTEM_CLOCK(count=tick_start)
       CALL plasma % FLIP_Wrapper( grid,         &
                                   neutrals,     &
                                   forcing,      &
                                   time_tracker, &
                                   time_step, colfac, hpeq, nflag_t,nflag_d )
+      IF (timing_enabled) THEN
+        CALL SYSTEM_CLOCK(count=tick_end)
+        stage_seconds(5) = REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+        tick_start = tick_end
+      END IF
 
       !TWFANG, calculate field line integrals for dynamo solver
       CALL plasma % Calculate_Field_Line_Integrals(grid, neutrals, colfac, mpi_layer)
+      IF (timing_enabled) THEN
+        CALL SYSTEM_CLOCK(count=tick_end)
+        stage_seconds(6) = REAL(tick_end-tick_start,prec)/REAL(ticks_per_second,prec)
+        WRITE(6,'(A,I0,6(A,F10.3))') 'IPE_PLASMA_TIMING rank=',mpi_layer%rank_id, &
+          ' step_test_s=',stage_seconds(1),' halo_s=',stage_seconds(2), &
+          ' transport_s=',stage_seconds(3),' aurora_s=',stage_seconds(4), &
+          ' flip_s=',stage_seconds(5),' integrals_s=',stage_seconds(6)
+      END IF
 
   END SUBROUTINE Update_IPE_Plasma
 

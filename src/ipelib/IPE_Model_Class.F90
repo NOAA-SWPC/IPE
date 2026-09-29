@@ -191,6 +191,7 @@ CONTAINS
 
     IF ( PRESENT( rc ) ) rc = IPE_SUCCESS
 
+    timer_setting = '0'
     CALL GET_ENVIRONMENT_VARIABLE('IPE_STAGE_TIMING', timer_setting, status=timer_status)
     timing_enabled = timer_status == 0 .AND. timer_setting == '1'
     IF (timing_enabled) THEN
