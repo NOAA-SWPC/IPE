@@ -7,6 +7,38 @@ an assimilation implementation. The code changes below are deliberately
 separated into correctness fixes, optional measurement, and an optional
 bitwise-preserving speedup.
 
+## Scope for upstream review
+
+The correctness fixes are already isolated in `81f3fa2`. Review that commit
+first, or cherry-pick it alone for a fixes-only merge. It changes four source
+files (23 insertions, 28 deletions): MPI velocity halo selection, the wrapped
+old-state index, periodic electric-potential interpolation, fixed-length input
+string construction, and explicit preservation of cached production arrays.
+It does not change chemistry, convergence criteria, solver iteration limits,
+the field-line grid, or the physical timestep.
+
+The later source commits are separate and optional:
+
+| Commits | Purpose | Default |
+|---|---|---|
+| `39de950`, `59b8236` | Wall-clock timing only | Off |
+| `16ffc0d` | Reuse the same photoelectron backscatter coefficient | Off |
+
+The timers and backscatter optimization can be reviewed independently of the
+correctness fixes. The documented bitwise-equivalence result concerns the
+backscatter option, not arbitrary MPI rank counts. MPI validation compared
+the tested one- and four-rank configurations; it is not a general claim of
+rank-independent bitwise results under every condition.
+
+The much larger local solver investigation is deliberately **not committed**
+on this branch: tube tracing and binary replay capture, altered stopping
+rules, line searches, Jacobian alternatives, residual guards, chemistry or
+minor-species switches, stable-integral experiments, and additional array-clear
+optimizations. Local DA prototypes, campaign runners, and progress reports are
+also excluded. None is a prerequisite for reviewing or merging `81f3fa2`.
+Any future numerical or physical solver change needs a separate review and
+validation; fewer warnings alone are not grounds for adoption.
+
 ## Committed changes
 
 ### `81f3fa2` - standalone initialization and MPI boundaries
